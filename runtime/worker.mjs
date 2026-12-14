@@ -8,6 +8,11 @@ import {
   buildStatusBarReading,
   rowsToCsv
 } from "./scanner.mjs";
+import {
+  normalizeLanguageSetting,
+  resolveLocale,
+  t
+} from "./i18n.js";
 
 const execFileAsync = promisify(execFile);
 const PLUGIN_ID = "agy-usage-monitor";
@@ -66,6 +71,7 @@ async function openMonitorPanel() {
 function normalizeSettings(raw = {}) {
   const interval = Number(raw.statusInterval);
   return {
+    language: normalizeLanguageSetting(raw.language),
     statusInterval: VALID_INTERVALS.includes(interval) ? interval : 10,
     statusShowSpeed: raw.statusShowSpeed !== false,
     statusShowLatency: raw.statusShowLatency !== false,
@@ -148,12 +154,13 @@ export default async function activate(orca) {
         });
       }
     } catch (err) {
+      const locale = resolveLocale(settings.language);
       orca.log(`AGY scan failed: ${err?.message || String(err)}`);
       await orca.host
         .call("statusBar.update", {
           id: "agy-usage",
-          text: "AGY · 读取异常",
-          tooltip: err?.message || "读取本地 Antigravity 会话失败",
+          text: t(locale, "statusBar.errorText"),
+          tooltip: err?.message || t(locale, "statusBar.errorTooltip"),
           tone: "warning"
         })
         .catch(() => {});
@@ -180,6 +187,7 @@ export default async function activate(orca) {
     const prefs = (await orca.storage.get("uiPrefs")) || {};
     return {
       settings,
+      locale: resolveLocale(settings.language),
       prefs: typeof prefs === "object" && prefs !== null ? prefs : {}
     };
   });
@@ -189,6 +197,7 @@ export default async function activate(orca) {
     if (req.force) {
       await loadSettings(false);
     }
+    const locale = resolveLocale(req.locale ?? req.language ?? settings.language);
     const result = scanner.query(settings, {
       period: req.period || "today",
       source: req.source || "",
@@ -197,7 +206,8 @@ export default async function activate(orca) {
       search: req.search || "",
       limit: req.limit || 250,
       force: req.force === true,
-      maxAgeMs: req.force ? 0 : 1500
+      maxAgeMs: req.force ? 0 : 1500,
+      locale
     });
 
     // Keep status bar in sync when querying today's unfiltered view or forcing refresh
@@ -205,7 +215,7 @@ export default async function activate(orca) {
       const todayForBar =
         result.period === "today" && !req.source && !req.model && !req.status && !req.search
           ? result
-          : scanner.query(settings, { period: "today", limit: 5, maxAgeMs: 5000 });
+          : scanner.query(settings, { period: "today", limit: 5, maxAgeMs: 5000, locale });
       void updateStatusBar(todayForBar);
     }
 
@@ -215,6 +225,7 @@ export default async function activate(orca) {
   const handleSaveSettings = orca.panels.handle("agy.saveSettings", async (input) => {
     const patch = input && typeof input === "object" ? input : {};
     const keys = [
+      "language",
       "statusInterval",
       "statusShowSpeed",
       "statusShowLatency",
@@ -226,18 +237,23 @@ export default async function activate(orca) {
       "extraScanDirs",
       "customPricing"
     ];
+    const effectiveLocale = resolveLocale(patch.language ?? settings.language);
     // Validate customPricing JSON before saving
     if (typeof patch.customPricing === "string" && patch.customPricing.trim()) {
       try {
         const parsed = JSON.parse(patch.customPricing);
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          throw new Error("customPricing must be a JSON object");
+          throw new Error(t(effectiveLocale, "error.customPricingMustBeObject"));
         }
       } catch (err) {
-        const error = new Error(`自定义价格 JSON 格式错误: ${err.message}`);
+        const error = new Error(t(effectiveLocale, "error.customPricingInvalid", { message: err.message }));
         error.code = "invalid_params";
         throw error;
       }
+    }
+
+    if (patch.language !== undefined) {
+      patch.language = normalizeLanguageSetting(patch.language);
     }
 
     for (const key of keys) {
@@ -248,7 +264,7 @@ export default async function activate(orca) {
     await loadSettings(true);
     await pollTick(true);
     orca.panels.post("agy.changed", { updatedAt: Date.now() });
-    return { ok: true, settings };
+    return { ok: true, settings, locale: resolveLocale(settings.language) };
   });
 
   const handleSavePref = orca.panels.handle("agy.savePref", async (input) => {
@@ -265,6 +281,7 @@ export default async function activate(orca) {
   const handleExport = orca.panels.handle("agy.export", async (input) => {
     const req = input && typeof input === "object" ? input : {};
     const format = req.format === "json" ? "json" : "csv";
+    const locale = resolveLocale(req.locale ?? req.language ?? settings.language);
     const result = scanner.query(settings, {
       period: req.period || "today",
       source: req.source || "",
@@ -273,7 +290,8 @@ export default async function activate(orca) {
       search: req.search || "",
       limit: 2000,
       force: false,
-      maxAgeMs: 5000
+      maxAgeMs: 5000,
+      locale
     });
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
     if (format === "json") {
@@ -296,7 +314,7 @@ export default async function activate(orca) {
     return {
       filename: `agy-usage-${result.period}-${stamp}.csv`,
       mimeType: "text/csv;charset=utf-8",
-      content: rowsToCsv(result.rows)
+      content: rowsToCsv(result.rows, locale)
     };
   });
 

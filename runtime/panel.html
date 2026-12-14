@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>AGY 统计</title>
+  <title data-i18n="panel.title">AGY Usage</title>
   <style>
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
@@ -133,6 +133,20 @@
       white-space: nowrap;
     }
     .icon-btn:hover {
+      background: var(--hover);
+      color: var(--text);
+    }
+    .lang-select {
+      height: 24px;
+      padding: 0 5px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--field);
+      color: var(--muted);
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .lang-select:hover {
       background: var(--hover);
       color: var(--text);
     }
@@ -770,22 +784,27 @@
   <header class="topbar">
     <div class="brand">
       <span class="live-dot" id="live-dot"></span>
-      <span>AGY 用量统计</span>
-      <span class="slot-badge" id="slot-badge">扫描中…</span>
+      <span data-i18n="panel.brand">AGY Usage Monitor</span>
+      <span class="slot-badge" id="slot-badge" data-i18n="panel.scanning">Scanning...</span>
     </div>
     <div class="topbar-actions">
-      <div class="seg" id="view-toggle" role="group" aria-label="视图模式">
-        <button type="button" data-view="table" aria-pressed="true">明细表</button>
-        <button type="button" data-view="compact" aria-pressed="false">紧凑</button>
+      <div class="seg" id="view-toggle" role="group" aria-label="View mode" data-i18n-aria-label="panel.viewModeAria">
+        <button type="button" data-view="table" aria-pressed="true" data-i18n="panel.viewTable">Table</button>
+        <button type="button" data-view="compact" aria-pressed="false" data-i18n="panel.viewCompact">Compact</button>
       </div>
-      <button type="button" class="icon-btn" id="btn-export" title="导出 CSV">导出 CSV</button>
-      <button type="button" class="icon-btn" id="btn-settings" title="扫描目录与价格设置">设置</button>
-      <button type="button" class="icon-btn" id="btn-refresh" title="立即重新扫描 SQLite">
+      <select id="lang-select" class="lang-select" aria-label="Display language" data-i18n-aria-label="panel.languageAria" title="Display language" data-i18n-title="panel.languageTooltip">
+        <option value="en" data-i18n="panel.langShort.en">EN</option>
+        <option value="zh-CN" data-i18n="panel.langShort.zh-CN">ZH</option>
+        <option value="auto" data-i18n="panel.langShort.auto">Auto</option>
+      </select>
+      <button type="button" class="icon-btn" id="btn-export" title="Export filtered rows to CSV" data-i18n-title="panel.exportCsvTooltip" data-i18n="panel.exportCsv">Export CSV</button>
+      <button type="button" class="icon-btn" id="btn-settings" title="Scan directories &amp; pricing settings" data-i18n-title="panel.settingsTooltip" data-i18n="panel.settings">Settings</button>
+      <button type="button" class="icon-btn" id="btn-refresh" title="Rescan SQLite databases now" data-i18n-title="panel.refreshTooltip">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M20 7v5h-5"></path>
           <path d="M19.3 8a8 8 0 1 0 .1 8"></path>
         </svg>
-        <span>刷新</span>
+        <span data-i18n="panel.refresh">Refresh</span>
       </button>
       <span class="sync-time" id="sync-time"></span>
     </div>
@@ -794,77 +813,77 @@
   <main id="main-scroll">
     <div id="error-banner" class="banner" hidden></div>
 
-    <section class="filter-bar" aria-label="筛选条件">
-      <div class="seg" id="period-toggle" role="group" aria-label="时间范围">
-        <button type="button" data-period="today" aria-pressed="true">今天</button>
-        <button type="button" data-period="7d" aria-pressed="false">7 日</button>
-        <button type="button" data-period="30d" aria-pressed="false">30 日</button>
-        <button type="button" data-period="all" aria-pressed="false">全部</button>
+    <section class="filter-bar" aria-label="Filters" data-i18n-aria-label="filter.barAria">
+      <div class="seg" id="period-toggle" role="group" aria-label="Time range" data-i18n-aria-label="filter.periodAria">
+        <button type="button" data-period="today" aria-pressed="true" data-i18n="filter.period.today">Today</button>
+        <button type="button" data-period="7d" aria-pressed="false" data-i18n="filter.period.7d">7D</button>
+        <button type="button" data-period="30d" aria-pressed="false" data-i18n="filter.period.30d">30D</button>
+        <button type="button" data-period="all" aria-pressed="false" data-i18n="filter.period.all">All</button>
       </div>
-      <select id="filter-source" class="filter-select" aria-label="来源筛选">
-        <option value="">全部来源</option>
+      <select id="filter-source" class="filter-select" aria-label="Filter by source" data-i18n-aria-label="filter.sourceAria">
+        <option value="" data-i18n="filter.allSources">All Sources</option>
       </select>
-      <select id="filter-model" class="filter-select" aria-label="模型筛选">
-        <option value="">全部模型</option>
+      <select id="filter-model" class="filter-select" aria-label="Filter by model" data-i18n-aria-label="filter.modelAria">
+        <option value="" data-i18n="filter.allModels">All Models</option>
       </select>
-      <select id="filter-status" class="filter-select" aria-label="状态筛选">
-        <option value="">全部状态</option>
-        <option value="succeeded">成功</option>
-        <option value="failed">失败</option>
-        <option value="canceled">已取消</option>
-        <option value="active">进行中</option>
+      <select id="filter-status" class="filter-select" aria-label="Filter by status" data-i18n-aria-label="filter.statusAria">
+        <option value="" data-i18n="filter.allStatuses">All Statuses</option>
+        <option value="succeeded" data-i18n="status.succeeded">Success</option>
+        <option value="failed" data-i18n="status.failed">Failed</option>
+        <option value="canceled" data-i18n="status.canceled">Cancelled</option>
+        <option value="active" data-i18n="status.active">In Progress</option>
       </select>
-      <input id="filter-search" class="filter-input" type="search" placeholder="搜索模型 / 槽位 / 账号 / 错误…">
+      <input id="filter-search" class="filter-input" type="search" placeholder="Search model / slot / account / error..." data-i18n-placeholder="filter.searchPlaceholder">
     </section>
 
-    <section class="kpi-grid" aria-label="概览指标">
+    <section class="kpi-grid" aria-label="Summary metrics" data-i18n-aria-label="kpi.sectionAria">
       <div class="kpi-card">
-        <div class="kpi-label"><span>总 Token</span><span id="kpi-calls-pill">0 次</span></div>
+        <div class="kpi-label"><span data-i18n="kpi.totalTokens">Total Tokens</span><span id="kpi-calls-pill">0 requests</span></div>
         <div class="kpi-value tokens" id="kpi-tokens">0</div>
-        <div class="kpi-sub" id="kpi-tokens-sub">输入 0 · 输出 0</div>
+        <div class="kpi-sub" id="kpi-tokens-sub" data-i18n="kpi.tokensSubInitial">Input 0 · Output 0</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label"><span>缓存命中率</span><span id="kpi-cache-pill">-</span></div>
+        <div class="kpi-label"><span data-i18n="kpi.cacheHitRate">Cache Hit Rate</span><span id="kpi-cache-pill">-</span></div>
         <div class="kpi-value cache" id="kpi-cache">-</div>
-        <div class="kpi-sub" id="kpi-cache-sub">缓存读 0 / 总输入 0</div>
+        <div class="kpi-sub" id="kpi-cache-sub" data-i18n="kpi.cacheSubInitial">Cache read 0 / Total input 0</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label"><span>估算费用</span><span>美元</span></div>
+        <div class="kpi-label"><span data-i18n="kpi.estCost">Est. Cost</span><span data-i18n="kpi.currency">USD</span></div>
         <div class="kpi-value cost" id="kpi-cost">$0.00</div>
-        <div class="kpi-sub" id="kpi-cost-sub">0 成功 · 0 失败</div>
+        <div class="kpi-sub" id="kpi-cost-sub" data-i18n="kpi.costSubInitial">0 succeeded · 0 failed</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label"><span>平均速度</span><span id="kpi-timed-pill">0 次计时</span></div>
+        <div class="kpi-label"><span data-i18n="kpi.avgSpeed">Avg Speed</span><span id="kpi-timed-pill" data-i18n="kpi.timedPillInitial">0 timed</span></div>
         <div class="kpi-value" id="kpi-speed">-</div>
-        <div class="kpi-sub" id="kpi-latency-sub">均首字 - · 均耗时 -</div>
+        <div class="kpi-sub" id="kpi-latency-sub" data-i18n="kpi.latencySubInitial">Avg TTFT - · Avg Total -</div>
       </div>
     </section>
 
-    <section class="card" aria-label="模型趋势">
+    <section class="card" aria-label="Model trend" data-i18n-aria-label="chart.sectionAria">
       <div class="card-header">
         <div class="card-title">
-          <span>按模型趋势</span>
-          <small id="chart-subtitle">本地 SQLite 实时统计</small>
+          <span data-i18n="chart.title">Trend by Model</span>
+          <small id="chart-subtitle" data-i18n="chart.subtitle">Live local SQLite stats</small>
         </div>
-        <div class="seg" id="metric-toggle" role="group" aria-label="图表指标">
-          <button type="button" data-metric="tokens" aria-pressed="true">Token</button>
-          <button type="button" data-metric="cost" aria-pressed="false">费用</button>
-          <button type="button" data-metric="calls" aria-pressed="false">请求</button>
+        <div class="seg" id="metric-toggle" role="group" aria-label="Chart metric" data-i18n-aria-label="chart.metricAria">
+          <button type="button" data-metric="tokens" aria-pressed="true" data-i18n="chart.metric.tokens">Tokens</button>
+          <button type="button" data-metric="cost" aria-pressed="false" data-i18n="chart.metric.cost">Cost</button>
+          <button type="button" data-metric="calls" aria-pressed="false" data-i18n="chart.metric.calls">Requests</button>
         </div>
       </div>
       <div id="chart-plot"></div>
       <div class="model-chips" id="model-chips"></div>
     </section>
 
-    <section class="ledger-card" aria-label="请求明细">
+    <section class="ledger-card" aria-label="Request log" data-i18n-aria-label="ledger.sectionAria">
       <div class="ledger-head">
         <div class="card-title">
-          <span>请求明细</span>
-          <small id="ledger-count">0 条记录</small>
+          <span data-i18n="ledger.title">Request Log</span>
+          <small id="ledger-count" data-i18n="ledger.countInitial">0 records</small>
         </div>
         <div class="ledger-head-actions">
-          <small class="tone-muted" id="ledger-tip">点击行展开详情 · 可拖动表头排序</small>
-          <button type="button" class="icon-btn" id="btn-columns" title="自定义明细表与紧凑模式的列显示与顺序">列配置</button>
+          <small class="tone-muted" id="ledger-tip" data-i18n="ledger.tipTable">Click row for details · Drag headers to reorder</small>
+          <button type="button" class="icon-btn" id="btn-columns" title="Customize visible columns and order for Table &amp; Compact views" data-i18n-title="ledger.columnsTooltip" data-i18n="ledger.columnsBtn">Columns</button>
         </div>
       </div>
       <div id="ledger-container"></div>
@@ -873,66 +892,76 @@
 
   <dialog id="columns-dialog" aria-labelledby="col-dlg-title">
     <div class="dlg-header">
-      <strong id="col-dlg-title">列显示与排序配置</strong>
-      <button type="button" class="dlg-close" id="col-dlg-close" aria-label="关闭">×</button>
+      <strong id="col-dlg-title" data-i18n="colDlg.title">Column Visibility &amp; Order</strong>
+      <button type="button" class="dlg-close" id="col-dlg-close" aria-label="Close" data-i18n-aria-label="colDlg.closeAria">×</button>
     </div>
     <div class="col-dlg-bar">
-      <div class="seg" id="col-mode-toggle" role="group" aria-label="配置视图模式">
-        <button type="button" data-col-mode="table" aria-pressed="true">明细表列</button>
-        <button type="button" data-col-mode="compact" aria-pressed="false">紧凑模式列</button>
+      <div class="seg" id="col-mode-toggle" role="group" aria-label="View mode to configure" data-i18n-aria-label="colDlg.modeAria">
+        <button type="button" data-col-mode="table" aria-pressed="true" data-i18n="colDlg.tableTab">Table Columns</button>
+        <button type="button" data-col-mode="compact" aria-pressed="false" data-i18n="colDlg.compactTab">Compact Columns</button>
       </div>
       <small class="tone-muted" id="col-visible-count"></small>
     </div>
-    <p class="col-dlg-hint">拖动左侧手柄（或点右侧 ↑/↓）调整显示位置，勾选控制显示或隐藏，修改立即生效并自动保存。</p>
+    <p class="col-dlg-hint" data-i18n="colDlg.hint">Drag the handle (or click ↑/↓) to reorder, and check/uncheck to show or hide. Changes apply immediately and are saved automatically.</p>
     <ul class="col-list" id="col-config-list"></ul>
     <div class="dlg-actions" style="margin-top:12px">
-      <button type="button" class="btn-secondary" id="col-select-all">全部显示</button>
-      <button type="button" class="btn-secondary" id="col-reset">恢复默认</button>
-      <button type="button" class="btn-primary" id="col-dlg-done">完成</button>
+      <button type="button" class="btn-secondary" id="col-select-all" data-i18n="colDlg.selectAll">Show All</button>
+      <button type="button" class="btn-secondary" id="col-reset" data-i18n="colDlg.reset">Reset Defaults</button>
+      <button type="button" class="btn-primary" id="col-dlg-done" data-i18n="colDlg.done">Done</button>
     </div>
   </dialog>
 
   <dialog id="settings-dialog" aria-labelledby="dlg-title">
     <div class="dlg-header">
-      <strong id="dlg-title">AGY 扫描与价格设置</strong>
-      <button type="button" class="dlg-close" id="dlg-close" aria-label="关闭">×</button>
+      <strong id="dlg-title" data-i18n="setDlg.title">AGY Scan &amp; Pricing Settings</strong>
+      <button type="button" class="dlg-close" id="dlg-close" aria-label="Close" data-i18n-aria-label="setDlg.closeAria">×</button>
     </div>
     <form class="dlg-form" id="settings-form">
-      <label class="dlg-check"><input type="checkbox" id="set-scan-orca"> 扫描 Orca 隔离槽位目录 (<code>orca/agy-sessions/*</code>)</label>
-      <label class="dlg-check"><input type="checkbox" id="set-scan-cli"> 扫描默认 Antigravity CLI (<code>~/.gemini/antigravity-cli</code>)</label>
-      <label class="dlg-check"><input type="checkbox" id="set-scan-desktop"> 扫描 Antigravity 桌面端 (<code>~/.gemini/antigravity</code>)</label>
-      <label class="dlg-check"><input type="checkbox" id="set-status-cost"> 状态栏同时显示今日估算费用</label>
+      <label class="dlg-field">
+        <span data-i18n="setDlg.languageLabel">Language</span>
+        <select id="set-language">
+          <option value="en" data-i18n="setDlg.language.en">English</option>
+          <option value="zh-CN" data-i18n="setDlg.language.zh-CN">Simplified Chinese</option>
+          <option value="auto" data-i18n="setDlg.language.auto">Auto (System / Browser)</option>
+        </select>
+      </label>
+
+      <label class="dlg-check"><input type="checkbox" id="set-scan-orca"> <span data-i18n="setDlg.scanOrca">Scan Orca isolated sessions</span> (<code>orca/agy-sessions/*</code>)</label>
+      <label class="dlg-check"><input type="checkbox" id="set-scan-cli"> <span data-i18n="setDlg.scanCli">Scan default Antigravity CLI</span> (<code>~/.gemini/antigravity-cli</code>)</label>
+      <label class="dlg-check"><input type="checkbox" id="set-scan-desktop"> <span data-i18n="setDlg.scanDesktop">Scan Antigravity IDE</span> (<code>~/.gemini/antigravity</code>)</label>
+      <label class="dlg-check"><input type="checkbox" id="set-status-cost"> <span data-i18n="setDlg.statusShowCost">Show today's estimated cost in status bar</span></label>
 
       <label class="dlg-field">
-        <span>状态栏轮询间隔</span>
+        <span data-i18n="setDlg.intervalLabel">Status bar polling interval</span>
         <select id="set-interval">
-          <option value="5">5 秒</option>
-          <option value="10">10 秒</option>
-          <option value="20">20 秒</option>
-          <option value="30">30 秒</option>
+          <option value="5" data-i18n="setDlg.interval5">5 seconds</option>
+          <option value="10" data-i18n="setDlg.interval10">10 seconds</option>
+          <option value="20" data-i18n="setDlg.interval20">20 seconds</option>
+          <option value="30" data-i18n="setDlg.interval30">30 seconds</option>
         </select>
       </label>
 
       <label class="dlg-field">
-        <span>额外扫描目录（每行一个路径，可选）</span>
-        <textarea id="set-extra-dirs" rows="3" spellcheck="false" placeholder="例如：&#10;C:\Users\Administrator\AppData\Roaming\orca\agy-sessions&#10;/custom/path/to/agy-sessions"></textarea>
-        <small>支持填写 agy-sessions 根目录、单个槽位目录或 conversations 目录。</small>
+        <span data-i18n="setDlg.extraDirsLabel">Extra scan directories (one path per line, optional)</span>
+        <textarea id="set-extra-dirs" rows="3" spellcheck="false" placeholder="Example:&#10;C:\Users\Administrator\AppData\Roaming\orca\agy-sessions&#10;/custom/path/to/agy-sessions" data-i18n-placeholder="setDlg.extraDirsPlaceholder"></textarea>
+        <small data-i18n="setDlg.extraDirsHint">Supports an agy-sessions root, individual slot directory, or conversations directory.</small>
       </label>
 
       <label class="dlg-field">
-        <span>自定义模型单价 JSON（美元 / 1M tokens，可选）</span>
+        <span data-i18n="setDlg.pricingLabel">Custom model pricing JSON (USD / 1M tokens, optional)</span>
         <textarea id="set-pricing" rows="4" spellcheck="false" placeholder='{"gemini-4-neon": {"input": 1.25, "output": 10, "cacheRead": 0.3125}}'></textarea>
-        <small>留空或 {} 使用内置默认参考价；可覆盖任意实际模型 ID。</small>
+        <small data-i18n="setDlg.pricingHint">Leave blank or {} to use built-in reference rates; override any actual model ID.</small>
       </label>
 
       <div id="dlg-error" class="dlg-error" hidden></div>
       <div class="dlg-actions">
-        <button type="button" class="btn-secondary" id="dlg-cancel">取消</button>
-        <button type="submit" class="btn-primary" id="dlg-save">保存并重新扫描</button>
+        <button type="button" class="btn-secondary" id="dlg-cancel" data-i18n="setDlg.cancel">Cancel</button>
+        <button type="submit" class="btn-primary" id="dlg-save" data-i18n="setDlg.save">Save &amp; Rescan</button>
       </div>
     </form>
   </dialog>
 
+  <script src="i18n.js"></script>
   <script src="panel.js"></script>
 </body>
 </html>

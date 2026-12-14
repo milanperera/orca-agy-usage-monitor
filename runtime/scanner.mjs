@@ -14,6 +14,12 @@ import {
   parseCustomPricing,
   totalPromptTokens
 } from "./pricing.mjs";
+import {
+  createTranslator,
+  getCsvHeaders,
+  getSourceLabel,
+  resolveLocale
+} from "./i18n.js";
 
 const MAX_CACHE_ENTRIES = 500;
 
@@ -682,7 +688,12 @@ export class AgySessionScanner {
       ? this._lastScan
       : this.scan(config);
 
-    return buildQueryResponse(scanData, filters);
+    const mergedFilters =
+      filters.locale === undefined && filters.language === undefined && config.language !== undefined
+        ? { ...filters, language: config.language }
+        : filters;
+
+    return buildQueryResponse(scanData, mergedFilters);
   }
 }
 
@@ -870,16 +881,11 @@ export function buildQueryResponse(scanData, filters = {}) {
     .sort((a, b) => b.tokens - a.tokens || b.calls - a.calls);
 
   const series = buildTimeSeries(filtered, period, nowMs);
-
-  const sourceLabels = {
-    orca: "Orca 隔离槽 (agy-sessions)",
-    cli: "Antigravity CLI",
-    desktop: "Antigravity IDE",
-    custom: "自定义目录"
-  };
+  const locale = resolveLocale(filters.locale ?? filters.language);
 
   return {
     period,
+    locale,
     updatedAt: scanData.updatedAt,
     scanDurationMs: scanData.scanDurationMs,
     summary: {
@@ -911,7 +917,7 @@ export function buildQueryResponse(scanData, filters = {}) {
     facets: {
       sources: [...sourceCounts.entries()].map(([id, count]) => ({
         id,
-        label: sourceLabels[id] || id,
+        label: getSourceLabel(id, locale),
         count
       })),
       models: [...modelCounts.entries()]
@@ -997,6 +1003,7 @@ function addRowToBucket(bucket, r) {
  * Format compact status bar text & tooltip from the latest request and today's summary.
  */
 export function buildStatusBarReading(todayData, options = {}) {
+  const tr = createTranslator(options.locale ?? options.language);
   const show = {
     speed: options.statusShowSpeed !== false,
     latency: options.statusShowLatency !== false,
@@ -1008,8 +1015,11 @@ export function buildStatusBarReading(todayData, options = {}) {
   if (!rows.length) {
     const slots = todayData?.diagnostics?.orcaSlotCount || 0;
     return {
-      text: "AGY · 今日暂无请求",
-      tooltip: `Antigravity 本地统计 · 已监控 ${slots} 个 Orca 槽位 · 点击打开面板`,
+      text: tr("statusBar.emptyText"),
+      tooltip: tr("statusBar.emptyTooltip", {
+        slots,
+        slotUnit: tr.unit("slot", slots)
+      }),
       tone: "neutral"
     };
   }
@@ -1018,33 +1028,46 @@ export function buildStatusBarReading(todayData, options = {}) {
   const shortModel = shortenModel(latest.actualModel || latest.requestedModel);
   const parts = ["AGY", shortModel];
   const tipParts = [
-    `模型: ${latest.requestedModel} (${latest.actualModel})`,
-    `来源: ${latest.agent}${latest.slotId ? ` [${latest.slotId.slice(0, 8)}]` : ""}`
+    tr("statusBar.tipModel", {
+      requested: latest.requestedModel,
+      actual: latest.actualModel
+    }),
+    tr("statusBar.tipSource", {
+      agent: latest.agent,
+      slotTag: latest.slotId ? ` [${latest.slotId.slice(0, 8)}]` : ""
+    })
   ];
 
   if (show.speed) {
     const spd = latest.speed !== null ? `${latest.speedIsFloor ? "≥" : ""}${Math.round(latest.speed)} tok/s` : "- tok/s";
     parts.push(spd);
-    tipParts.push(`输出速度: ${spd}`);
+    tipParts.push(tr("statusBar.tipSpeed", { speed: spd }));
   }
   if (show.latency) {
     const ttft = formatCompactSec(latest.ttftMs);
     const total = formatCompactSec(latest.durationMs);
-    parts.push(`首/总 ${ttft}/${total}s`);
-    tipParts.push(`首字耗时: ${ttft}s · 总耗时: ${total}s`);
+    parts.push(tr("statusBar.latencyPart", { ttft, total }));
+    tipParts.push(tr("statusBar.tipLatency", { ttft, total }));
   }
   if (show.cacheHit) {
     const hit = latest.cacheHitRate !== null ? `${latest.cacheHitRate}%` : "-";
-    parts.push(`缓存 ${hit}`);
-    tipParts.push(`缓存命中率: ${hit}`);
+    parts.push(tr("statusBar.cachePart", { hit }));
+    tipParts.push(tr("statusBar.tipCache", { hit }));
   }
   if (show.cost && summary) {
     const c = `~$${summary.cost.toFixed(summary.cost >= 1 ? 2 : 3)}`;
     parts.push(c);
-    tipParts.push(`今日估算费用: ${c}`);
+    tipParts.push(tr("statusBar.tipCost", { cost: c }));
   }
 
-  tipParts.push(`今日累计: ${summary?.calls || rows.length} 次请求 · ${formatCompactTokens(summary?.totalTokens || 0)} tokens`);
+  const calls = summary?.calls || rows.length;
+  tipParts.push(
+    tr("statusBar.tipToday", {
+      calls,
+      callUnit: tr.unit("request", calls),
+      tokens: formatCompactTokens(summary?.totalTokens || 0)
+    })
+  );
   const tone = latest.status === "failed" ? "warning" : latest.status === "active" ? "accent" : "neutral";
 
   return {
@@ -1075,30 +1098,12 @@ function formatCompactTokens(n) {
 /**
  * Convert filtered rows into UTF-8 CSV (with BOM for Excel compatibility on Windows!).
  */
-export function rowsToCsv(rows) {
-  const headers = [
-    "时间",
-    "AGENT",
-    "槽位",
-    "请求模型",
-    "供应商·账号",
-    "实际模型",
-    "输入(未缓存)",
-    "缓存读取",
-    "缓存写入",
-    "输入总计",
-    "输出",
-    "思考输出",
-    "缓存命中率(%)",
-    "估算费用(USD)",
-    "首字耗时(ms)",
-    "耗时(ms)",
-    "速度(tok/s)",
-    "状态",
-    "错误信息",
-    "会话标题",
-    "请求ID"
-  ];
+export function rowsToCsv(rows, localeOrOptions = "en") {
+  const localeSetting =
+    typeof localeOrOptions === "string"
+      ? localeOrOptions
+      : localeOrOptions?.locale ?? localeOrOptions?.language;
+  const headers = getCsvHeaders(localeSetting);
   const esc = (v) => {
     const s = v === null || v === undefined ? "" : String(v);
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;

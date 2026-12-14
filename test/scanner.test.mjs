@@ -17,10 +17,21 @@ import {
 } from "../runtime/protobuf.mjs";
 import {
   AgySessionScanner,
+  buildQueryResponse,
   buildStatusBarReading,
   resolveOrcaAgySessionsDir,
   rowsToCsv
 } from "../runtime/scanner.mjs";
+import {
+  MESSAGES,
+  getCsvHeaders,
+  getSourceLabel,
+  normalizeLanguageSetting,
+  resolveLocale,
+  t
+} from "../runtime/i18n.js";
+
+const CJK_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
 
 // Minimal protobuf encoder helpers for deterministic synthetic tests
 function encodeVarint(value) {
@@ -241,14 +252,214 @@ test("AgySessionScanner scans Orca agy-sessions slots, deduplicates, and exports
     assert.ok(okRow.providerAccount.includes("Antigravity · "));
     assert.ok(!okRow.providerAccount.includes("wrong-gemini-cli@example.com"));
 
-    const bar = buildStatusBarReading(res, { statusShowCost: true });
-    assert.match(bar.text, /AGY/);
-    assert.match(bar.text, /缓存 80%/);
+    const barEn = buildStatusBarReading(res, { statusShowCost: true });
+    assert.match(barEn.text, /AGY/);
+    assert.match(barEn.text, /Cache 80%/);
+    assert.match(barEn.tooltip, /Model:/);
+    assert.match(barEn.tooltip, /Cache hit: 80%/);
+    assert.ok(!CJK_RE.test(barEn.text), `Unexpected Chinese chars in EN status bar: ${barEn.text}`);
+    assert.ok(!CJK_RE.test(barEn.tooltip), `Unexpected Chinese chars in EN tooltip: ${barEn.tooltip}`);
 
-    const csv = rowsToCsv(res.rows);
-    assert.ok(csv.includes("时间,AGENT,槽位,请求模型,供应商·账号,实际模型"));
-    assert.ok(csv.includes("tls handshake timeout"));
+    const barZh = buildStatusBarReading(res, { statusShowCost: true, language: "zh-CN" });
+    assert.match(barZh.text, /AGY/);
+    assert.match(barZh.text, /缓存 80%/);
+    assert.match(barZh.tooltip, /缓存命中率: 80%/);
+
+    // Source labels in facets respect locale
+    const resZh = scanner.query(
+      {
+        scanOrcaSessions: false,
+        scanDefaultCli: true,
+        scanDesktopApp: false,
+        extraScanDirs: path.join(tmp, "orca-sessions"),
+        env: { GEMINI_DIR: geminiDir },
+        home: tmp
+      },
+      { period: "today", locale: "zh-CN" }
+    );
+    assert.ok(res.facets.sources.length >= 1);
+    assert.equal(res.facets.sources[0].label, "Antigravity CLI");
+    assert.equal(resZh.facets.sources[0].label, "Antigravity CLI");
+
+    const csvEn = rowsToCsv(res.rows);
+    assert.ok(csvEn.includes("Time,Agent,Slot,Requested Model,Provider · Account,Actual Model"));
+    assert.ok(csvEn.includes("tls handshake timeout"));
+    assert.ok(!CJK_RE.test(csvEn.split("\r\n")[0]), "EN CSV header must not contain Chinese characters");
+
+    const csvZh = rowsToCsv(res.rows, "zh-CN");
+    assert.ok(csvZh.includes("时间,AGENT,槽位,请求模型,供应商·账号,实际模型"));
+    assert.ok(csvZh.includes("tls handshake timeout"));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("i18n locale resolution handles en, zh-CN, auto, and unknown fallbacks", () => {
+  assert.equal(resolveLocale("en"), "en");
+  assert.equal(resolveLocale("en-US"), "en");
+  assert.equal(resolveLocale("zh-CN"), "zh-CN");
+  assert.equal(resolveLocale("zh"), "zh-CN");
+  assert.equal(resolveLocale("zh-Hans-CN"), "zh-CN");
+
+  // Auto resolves from system/browser locale with en fallback
+  assert.equal(resolveLocale("auto", "zh-CN"), "zh-CN");
+  assert.equal(resolveLocale("auto", "zh_CN.UTF-8"), "zh-CN");
+  assert.equal(resolveLocale("auto", "zh-SG"), "zh-CN");
+  assert.equal(resolveLocale("auto", "en-GB"), "en");
+  assert.equal(resolveLocale("auto", "fr-FR"), "en");
+  assert.equal(resolveLocale("auto", "C.UTF-8"), "en");
+
+  // Unknown or empty values fall back to en
+  assert.equal(resolveLocale("fr"), "en");
+  assert.equal(resolveLocale("ja-JP"), "en");
+  assert.equal(resolveLocale(""), "en");
+  assert.equal(resolveLocale(undefined), "en");
+  assert.equal(resolveLocale(null), "en");
+
+  assert.equal(normalizeLanguageSetting("en"), "en");
+  assert.equal(normalizeLanguageSetting("zh-CN"), "zh-CN");
+  assert.equal(normalizeLanguageSetting("auto"), "auto");
+  assert.equal(normalizeLanguageSetting("unknown"), "en");
+});
+
+test("i18n en and zh-CN catalogs have key parity, placeholder parity, and clean English text", () => {
+  const enKeys = Object.keys(MESSAGES.en).sort();
+  const zhKeys = Object.keys(MESSAGES["zh-CN"]).sort();
+  assert.deepEqual(enKeys, zhKeys, "en and zh-CN translation keys must match 1:1");
+
+  const extractPlaceholders = (str) =>
+    [...str.matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map((m) => m[1]).sort();
+
+  for (const key of enKeys) {
+    const enVal = MESSAGES.en[key];
+    const zhVal = MESSAGES["zh-CN"][key];
+    assert.equal(typeof enVal, "string");
+    assert.equal(typeof zhVal, "string");
+    assert.ok(enVal.length > 0, `Empty en translation for ${key}`);
+    assert.ok(zhVal.length > 0, `Empty zh-CN translation for ${key}`);
+    assert.ok(!CJK_RE.test(enVal), `English translation for "${key}" contains Chinese characters: ${enVal}`);
+    assert.deepEqual(
+      extractPlaceholders(enVal),
+      extractPlaceholders(zhVal),
+      `Placeholder mismatch for key "${key}"`
+    );
+  }
+
+  // Verify panel.html data-i18n attributes all reference valid keys
+  const htmlPath = path.resolve(import.meta.dirname, "../runtime/panel.html");
+  const html = fs.readFileSync(htmlPath, "utf8");
+  const htmlKeys = [...html.matchAll(/data-i18n(?:-[a-z]+)*="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(htmlKeys.length > 20);
+  for (const key of htmlKeys) {
+    assert.ok(Object.prototype.hasOwnProperty.call(MESSAGES.en, key), `Missing i18n key referenced in panel.html: ${key}`);
+  }
+  assert.ok(!CJK_RE.test(html), "panel.html should not contain hardcoded Chinese characters");
+
+  // Verify orca-plugin.json has no leftover Chinese characters and declares language setting
+  const manifestPath = path.resolve(import.meta.dirname, "../orca-plugin.json");
+  const manifestRaw = fs.readFileSync(manifestPath, "utf8");
+  assert.ok(!CJK_RE.test(manifestRaw), "orca-plugin.json should not contain Chinese characters");
+  const manifest = JSON.parse(manifestRaw);
+  const langSetting = manifest.contributes.settings.find((s) => s.key === "language");
+  assert.ok(langSetting, "orca-plugin.json must define language setting");
+  assert.equal(langSetting.type, "string");
+  assert.deepEqual(langSetting.enum, ["en", "zh-CN", "auto"]);
+  assert.equal(langSetting.default, "en");
+});
+
+test("localized status bar empty state, source labels, and CSV headers work in en and zh-CN", () => {
+  const emptyData = { rows: [], summary: { calls: 0, totalTokens: 0 }, diagnostics: { orcaSlotCount: 3 } };
+
+  const emptyEn = buildStatusBarReading(emptyData, { language: "en" });
+  assert.equal(emptyEn.text, "AGY · No requests today");
+  assert.match(emptyEn.tooltip, /Monitoring 3 Orca slots/);
+  assert.ok(!CJK_RE.test(emptyEn.text));
+  assert.ok(!CJK_RE.test(emptyEn.tooltip));
+
+  const emptySingleEn = buildStatusBarReading(
+    { rows: [], summary: { calls: 0, totalTokens: 0 }, diagnostics: { orcaSlotCount: 1 } },
+    { language: "en" }
+  );
+  assert.match(emptySingleEn.tooltip, /Monitoring 1 Orca slot\b/);
+
+  const emptyZh = buildStatusBarReading(emptyData, { language: "zh-CN" });
+  assert.equal(emptyZh.text, "AGY · 今日暂无请求");
+  assert.match(emptyZh.tooltip, /已监控 3 个 Orca 槽位/);
+
+  // Source labels via getSourceLabel & buildQueryResponse facets
+  assert.equal(getSourceLabel("orca", "en"), "Orca Sessions (agy-sessions)");
+  assert.equal(getSourceLabel("custom", "en"), "Custom Directory");
+  assert.equal(getSourceLabel("orca", "zh-CN"), "Orca 隔离槽 (agy-sessions)");
+  assert.equal(getSourceLabel("custom", "zh-CN"), "自定义目录");
+
+  const nowMs = Date.now();
+  const syntheticScan = {
+    updatedAt: nowMs,
+    scanDurationMs: 1,
+    diagnostics: { orcaSlotCount: 1 },
+    rows: ["orca", "cli", "desktop", "custom"].map((sourceKind, idx) => ({
+      id: `req-${idx}`,
+      timeMs: nowMs - idx * 1000,
+      agent: sourceKind,
+      sourceKind,
+      slotId: sourceKind === "orca" ? "abcdef123456" : "",
+      requestedModel: "Gemini 4 Neon (High)",
+      actualModel: "gemini-4-neon",
+      providerAccount: "Antigravity",
+      sessionTitle: "",
+      input: 100,
+      cacheRead: 400,
+      cacheWrite: 0,
+      totalInput: 500,
+      output: 50,
+      thinking: 0,
+      totalTokens: 550,
+      cost: 0.001,
+      priced: true,
+      cacheHitRate: 80,
+      ttftMs: 500,
+      streamMs: 1000,
+      durationMs: 1500,
+      speed: 50,
+      speedIsFloor: false,
+      status: "succeeded",
+      error: ""
+    }))
+  };
+  const qEn = buildQueryResponse(syntheticScan, { period: "today", locale: "en", nowMs });
+  const qZh = buildQueryResponse(syntheticScan, { period: "today", locale: "zh-CN", nowMs });
+  assert.deepEqual(
+    Object.fromEntries(qEn.facets.sources.map((s) => [s.id, s.label])),
+    {
+      orca: "Orca Sessions (agy-sessions)",
+      cli: "Antigravity CLI",
+      desktop: "Antigravity IDE",
+      custom: "Custom Directory"
+    }
+  );
+  assert.deepEqual(
+    Object.fromEntries(qZh.facets.sources.map((s) => [s.id, s.label])),
+    {
+      orca: "Orca 隔离槽 (agy-sessions)",
+      cli: "Antigravity CLI",
+      desktop: "Antigravity IDE",
+      custom: "自定义目录"
+    }
+  );
+  for (const s of qEn.facets.sources) {
+    assert.ok(!CJK_RE.test(s.label), `EN source label contains Chinese: ${s.label}`);
+  }
+
+  // CSV headers
+  const headersEn = getCsvHeaders("en");
+  const headersZh = getCsvHeaders("zh-CN");
+  assert.equal(headersEn.length, 21);
+  assert.equal(headersZh.length, 21);
+  assert.ok(headersEn.every((h) => !CJK_RE.test(h)), "EN CSV headers must not contain Chinese characters");
+  assert.equal(headersEn[0], "Time");
+  assert.equal(headersZh[0], "时间");
+
+  // Error message translations
+  assert.match(t("en", "error.customPricingInvalid", { message: "bad json" }), /Invalid custom pricing JSON: bad json/);
+  assert.match(t("zh-CN", "error.customPricingInvalid", { message: "bad json" }), /自定义价格 JSON 格式错误: bad json/);
 });

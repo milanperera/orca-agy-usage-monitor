@@ -1,4 +1,13 @@
 (() => {
+  const I18N = window.AgyI18n || {
+    DEFAULT_LOCALE: "en",
+    normalizeLanguageSetting: () => "en",
+    resolveLocale: () => "en",
+    t: (_locale, key) => key,
+    unit: (_locale, kind) => kind,
+    getSourceLabel: (kind) => kind
+  };
+
   const PALETTE = [
     "#60a5fa",
     "#34d399",
@@ -10,28 +19,28 @@
     "#94a3b8"
   ];
 
-  const STATUS_META = {
-    succeeded: { label: "成功", cls: "succeeded" },
-    failed: { label: "失败", cls: "failed" },
-    canceled: { label: "已取消", cls: "canceled" },
-    active: { label: "进行中", cls: "active" }
+  const STATUS_CLASSES = {
+    succeeded: "succeeded",
+    failed: "failed",
+    canceled: "canceled",
+    active: "active"
   };
 
-  // All 13 configurable columns/items shared by 明细表 & 紧凑视图
+  // All 13 configurable columns/items shared by Table & Compact views
   const COLUMN_DEFS = [
-    { key: "time", label: "时间", desc: "请求发起时间", align: "left", minW: 86 },
-    { key: "agent", label: "AGENT", desc: "来源与 Orca 槽位", align: "left", minW: 155 },
-    { key: "requestedModel", label: "请求模型", desc: "展示模型名", align: "left", minW: 145 },
-    { key: "providerAccount", label: "供应商 · 账号", desc: "Antigravity 登录账号", align: "left", minW: 175 },
-    { key: "actualModel", label: "实际模型", desc: "实际后端模型 ID", align: "left", minW: 130 },
-    { key: "input", label: "输入", desc: "总输入（新输入+缓存读）", align: "num", minW: 96 },
-    { key: "output", label: "输出", desc: "总输出（含思考）", align: "num", minW: 72 },
-    { key: "cacheHitRate", label: "缓存命中率", desc: "缓存读 / 总输入", align: "num", minW: 76 },
-    { key: "cost", label: "费用", desc: "本地估算美元费用", align: "num", minW: 70 },
-    { key: "ttft", label: "首字耗时", desc: "首 Token 延迟", align: "num", minW: 70 },
-    { key: "duration", label: "耗时", desc: "总耗时", align: "num", minW: 66 },
-    { key: "speed", label: "速度", desc: "输出速度 tok/s", align: "num", minW: 74 },
-    { key: "status", label: "状态", desc: "成功 / 失败 / 取消", align: "left", minW: 68 }
+    { key: "time", align: "left", minW: 86 },
+    { key: "agent", align: "left", minW: 155 },
+    { key: "requestedModel", align: "left", minW: 145 },
+    { key: "providerAccount", align: "left", minW: 175 },
+    { key: "actualModel", align: "left", minW: 130 },
+    { key: "input", align: "num", minW: 96 },
+    { key: "output", align: "num", minW: 72 },
+    { key: "cacheHitRate", align: "num", minW: 76 },
+    { key: "cost", align: "num", minW: 70 },
+    { key: "ttft", align: "num", minW: 70 },
+    { key: "duration", align: "num", minW: 66 },
+    { key: "speed", align: "num", minW: 74 },
+    { key: "status", align: "left", minW: 68 }
   ];
 
   const COLUMN_BY_KEY = new Map(COLUMN_DEFS.map((c) => [c.key, c]));
@@ -82,6 +91,8 @@
   }
 
   const state = {
+    languageSetting: "en",
+    locale: I18N.resolveLocale("en"),
     period: "today",
     source: "",
     model: "",
@@ -100,6 +111,75 @@
   };
 
   const $ = (id) => document.getElementById(id);
+
+  function tr(key, params) {
+    return I18N.t(state.locale, key, params);
+  }
+
+  function trUnit(kind, count) {
+    return I18N.unit(state.locale, kind, count);
+  }
+
+  function getStatusMeta(status) {
+    const cls = STATUS_CLASSES[status] || STATUS_CLASSES.succeeded;
+    return {
+      cls,
+      label: tr(`status.${cls}`)
+    };
+  }
+
+  function getColumnLabel(key) {
+    return tr(`col.${key}.label`);
+  }
+
+  function getColumnDesc(key) {
+    return tr(`col.${key}.desc`);
+  }
+
+  function applyStaticTranslations() {
+    document.documentElement.lang = state.locale;
+    document.title = tr("panel.title");
+
+    for (const el of document.querySelectorAll("[data-i18n]")) {
+      el.textContent = tr(el.dataset.i18n);
+    }
+    for (const el of document.querySelectorAll("[data-i18n-title]")) {
+      el.title = tr(el.dataset.i18nTitle);
+    }
+    for (const el of document.querySelectorAll("[data-i18n-aria-label]")) {
+      el.setAttribute("aria-label", tr(el.dataset.i18nAriaLabel));
+    }
+    for (const el of document.querySelectorAll("[data-i18n-placeholder]")) {
+      el.setAttribute("placeholder", tr(el.dataset.i18nPlaceholder));
+    }
+
+    const langSel = $("lang-select");
+    if (langSel) {
+      langSel.value = state.languageSetting;
+    }
+
+    if (!state.data) {
+      const callsPill = $("kpi-calls-pill");
+      if (callsPill) {
+        callsPill.textContent = tr("kpi.callsPill", {
+          count: 0,
+          unit: trUnit("request", 0)
+        });
+      }
+    }
+  }
+
+  function applyLanguage(languageSetting) {
+    state.languageSetting = I18N.normalizeLanguageSetting(languageSetting);
+    state.locale = I18N.resolveLocale(state.languageSetting);
+    applyStaticTranslations();
+    if ($("columns-dialog")?.open) {
+      renderColumnsDialogList();
+    }
+    if (state.data) {
+      renderAll();
+    }
+  }
 
   function esc(str) {
     return String(str ?? "")
@@ -196,7 +276,7 @@
 
   async function workerRequest(name, input) {
     if (!window.orca?.plugin?.request) {
-      throw new Error("Orca 插件通信通道不可用");
+      throw new Error(tr("error.bridgeUnavailable"));
     }
     return window.orca.plugin.request(name, input);
   }
@@ -264,13 +344,17 @@
   }
 
   function renderTableCell(key, r, period) {
-    const st = STATUS_META[r.status] || STATUS_META.succeeded;
+    const st = getStatusMeta(r.status);
     const hitText = r.cacheHitRate !== null ? `${r.cacheHitRate}%` : "-";
     const slotHtml = r.slotId
-      ? `<span class="slot-tag" title="Orca 槽位 ${esc(r.slotId)}">${esc(r.slotId.slice(0, 6))}</span>`
+      ? `<span class="slot-tag" title="${esc(tr("cell.slotTooltip", { slotId: r.slotId }))}">${esc(r.slotId.slice(0, 6))}</span>`
       : "";
-    const inSub = r.cacheRead > 0 ? `<span class="sub-val">新 ${fmtTokens(r.input)} · 缓 ${fmtTokens(r.cacheRead)}</span>` : "";
-    const outSub = r.thinking > 0 ? `<span class="sub-val">思 ${fmtTokens(r.thinking)}</span>` : "";
+    const inSub = r.cacheRead > 0
+      ? `<span class="sub-val">${esc(tr("cell.inputSub", { input: fmtTokens(r.input), cacheRead: fmtTokens(r.cacheRead) }))}</span>`
+      : "";
+    const outSub = r.thinking > 0
+      ? `<span class="sub-val">${esc(tr("cell.outputSub", { thinking: fmtTokens(r.thinking) }))}</span>`
+      : "";
 
     switch (key) {
       case "time":
@@ -283,14 +367,24 @@
         return `<td title="${esc(r.providerAccount)}">${esc(r.providerAccount)}</td>`;
       case "actualModel":
         return `<td class="mono" title="${esc(r.actualModel || "-")}">${esc(r.actualModel || "-")}</td>`;
-      case "input":
-        return `<td class="num" title="未缓存 ${fmtExact(r.input)} + 缓存读 ${fmtExact(r.cacheRead)} = 总输入 ${fmtExact(r.totalInput)}">${fmtTokens(r.totalInput)}${inSub}</td>`;
-      case "output":
-        return `<td class="num" title="输出 ${fmtExact(r.output)}${r.thinking ? `（思考 ${fmtExact(r.thinking)}）` : ""}">${fmtTokens(r.output)}${outSub}</td>`;
+      case "input": {
+        const tip = tr("cell.inputTooltip", {
+          input: fmtExact(r.input),
+          cacheRead: fmtExact(r.cacheRead),
+          totalInput: fmtExact(r.totalInput)
+        });
+        return `<td class="num" title="${esc(tip)}">${fmtTokens(r.totalInput)}${inSub}</td>`;
+      }
+      case "output": {
+        const tip = r.thinking
+          ? tr("cell.outputTooltipThinking", { output: fmtExact(r.output), thinking: fmtExact(r.thinking) })
+          : tr("cell.outputTooltip", { output: fmtExact(r.output) });
+        return `<td class="num" title="${esc(tip)}">${fmtTokens(r.output)}${outSub}</td>`;
+      }
       case "cacheHitRate":
         return `<td class="num ${cacheTone(r.cacheHitRate)}">${hitText}</td>`;
       case "cost":
-        return `<td class="num tone-good" title="本地参考估算价">${fmtCost(r.cost, r.priced)}</td>`;
+        return `<td class="num tone-good" title="${esc(tr("cell.costTooltip"))}">${fmtCost(r.cost, r.priced)}</td>`;
       case "ttft":
         return `<td class="num ${latencyTone(r.ttftMs)}">${fmtDuration(r.ttftMs)}</td>`;
       case "duration":
@@ -298,44 +392,54 @@
       case "speed":
         return `<td class="num">${fmtSpeed(r.speed, r.speedIsFloor)}</td>`;
       case "status":
-        return `<td><span class="status-badge ${st.cls}" title="${esc(r.error || st.label)}"><span class="status-dot"></span>${st.label}</span></td>`;
+        return `<td><span class="status-badge ${st.cls}" title="${esc(r.error || st.label)}"><span class="status-dot"></span>${esc(st.label)}</span></td>`;
       default:
         return "<td>-</td>";
     }
   }
 
   function renderCompactField(key, r, period, isLead) {
-    const st = STATUS_META[r.status] || STATUS_META.succeeded;
+    const st = getStatusMeta(r.status);
     const hitText = r.cacheHitRate !== null ? `${r.cacheHitRate}%` : "-";
     const leadCls = isLead ? " compact-lead" : "";
 
     switch (key) {
       case "time":
-        return `<span class="compact-field${leadCls} tone-muted" title="时间: ${esc(fmtTimeFull(r.timeMs))}">${esc(fmtTimeShort(r.timeMs, period))}</span>`;
+        return `<span class="compact-field${leadCls} tone-muted" title="${esc(tr("compact.timeTooltip", { time: fmtTimeFull(r.timeMs) }))}">${esc(fmtTimeShort(r.timeMs, period))}</span>`;
       case "agent":
         return `<span class="compact-field${leadCls}"><span class="agent-pill ${esc(r.sourceKind)}">${esc(r.agent)}</span>${r.slotId ? `<span class="slot-tag">${esc(r.slotId.slice(0, 6))}</span>` : ""}</span>`;
       case "requestedModel":
-        return `<span class="compact-field${leadCls}" title="请求模型: ${esc(r.requestedModel)}">${isLead ? "" : '<span class="compact-field-k">请求</span>'}${esc(r.requestedModel)}</span>`;
+        return `<span class="compact-field${leadCls}" title="${esc(tr("compact.reqTooltip", { model: r.requestedModel }))}">${isLead ? "" : `<span class="compact-field-k">${esc(tr("compact.reqPrefix"))}</span>`}${esc(r.requestedModel)}</span>`;
       case "providerAccount":
-        return `<span class="compact-field${leadCls} tone-muted" title="供应商 · 账号: ${esc(r.providerAccount)}">${esc(r.providerAccount)}</span>`;
+        return `<span class="compact-field${leadCls} tone-muted" title="${esc(tr("compact.providerTooltip", { value: r.providerAccount }))}">${esc(r.providerAccount)}</span>`;
       case "actualModel":
-        return `<span class="compact-field${leadCls} mono" title="实际模型: ${esc(r.actualModel || r.requestedModel)}">${esc(r.actualModel || r.requestedModel)}</span>`;
-      case "input":
-        return `<span class="compact-field${leadCls}" title="总输入 ${fmtExact(r.totalInput)}（新 ${fmtExact(r.input)} / 缓 ${fmtExact(r.cacheRead)}）"><span class="compact-field-k">入</span>${fmtTokens(r.totalInput)}</span>`;
-      case "output":
-        return `<span class="compact-field${leadCls}" title="输出 ${fmtExact(r.output)}${r.thinking ? `（思 ${fmtExact(r.thinking)}）` : ""}"><span class="compact-field-k">出</span>${fmtTokens(r.output)}</span>`;
+        return `<span class="compact-field${leadCls} mono" title="${esc(tr("compact.actualTooltip", { model: r.actualModel || r.requestedModel }))}">${esc(r.actualModel || r.requestedModel)}</span>`;
+      case "input": {
+        const tip = tr("compact.inTooltip", {
+          totalInput: fmtExact(r.totalInput),
+          input: fmtExact(r.input),
+          cacheRead: fmtExact(r.cacheRead)
+        });
+        return `<span class="compact-field${leadCls}" title="${esc(tip)}"><span class="compact-field-k">${esc(tr("compact.inPrefix"))}</span>${fmtTokens(r.totalInput)}</span>`;
+      }
+      case "output": {
+        const tip = r.thinking
+          ? tr("compact.outTooltipThinking", { output: fmtExact(r.output), thinking: fmtExact(r.thinking) })
+          : tr("compact.outTooltip", { output: fmtExact(r.output) });
+        return `<span class="compact-field${leadCls}" title="${esc(tip)}"><span class="compact-field-k">${esc(tr("compact.outPrefix"))}</span>${fmtTokens(r.output)}</span>`;
+      }
       case "cacheHitRate":
-        return `<span class="compact-field${leadCls} ${cacheTone(r.cacheHitRate)}" title="缓存命中率"><span class="compact-field-k">缓</span>${hitText}</span>`;
+        return `<span class="compact-field${leadCls} ${cacheTone(r.cacheHitRate)}" title="${esc(tr("compact.cacheTooltip"))}"><span class="compact-field-k">${esc(tr("compact.cachePrefix"))}</span>${hitText}</span>`;
       case "cost":
-        return `<span class="compact-field${leadCls} tone-good" title="估算费用">${fmtCost(r.cost, r.priced)}</span>`;
+        return `<span class="compact-field${leadCls} tone-good" title="${esc(tr("compact.costTooltip"))}">${fmtCost(r.cost, r.priced)}</span>`;
       case "ttft":
-        return `<span class="compact-field${leadCls} ${latencyTone(r.ttftMs)}" title="首字耗时"><span class="compact-field-k">首</span>${fmtDuration(r.ttftMs)}</span>`;
+        return `<span class="compact-field${leadCls} ${latencyTone(r.ttftMs)}" title="${esc(tr("compact.ttftTooltip"))}"><span class="compact-field-k">${esc(tr("compact.ttftPrefix"))}</span>${fmtDuration(r.ttftMs)}</span>`;
       case "duration":
-        return `<span class="compact-field${leadCls} ${latencyTone(r.durationMs)}" title="总耗时"><span class="compact-field-k">总</span>${fmtDuration(r.durationMs)}</span>`;
+        return `<span class="compact-field${leadCls} ${latencyTone(r.durationMs)}" title="${esc(tr("compact.durationTooltip"))}"><span class="compact-field-k">${esc(tr("compact.durationPrefix"))}</span>${fmtDuration(r.durationMs)}</span>`;
       case "speed":
-        return `<span class="compact-field${leadCls}" title="输出速度">${fmtSpeed(r.speed, r.speedIsFloor)}</span>`;
+        return `<span class="compact-field${leadCls}" title="${esc(tr("compact.speedTooltip"))}">${fmtSpeed(r.speed, r.speedIsFloor)}</span>`;
       case "status":
-        return `<span class="compact-field${leadCls}"><span class="status-badge ${st.cls}" title="${esc(r.error || st.label)}"><span class="status-dot"></span>${st.label}</span></span>`;
+        return `<span class="compact-field${leadCls}"><span class="status-badge ${st.cls}" title="${esc(r.error || st.label)}"><span class="status-dot"></span>${esc(st.label)}</span></span>`;
       default:
         return "";
     }
@@ -344,16 +448,17 @@
   function renderFacets(facets) {
     const sourceSel = $("filter-source");
     const prevSource = state.source;
-    const srcOpts = ['<option value="">全部来源</option>'];
+    const srcOpts = [`<option value="">${esc(tr("filter.allSources"))}</option>`];
     for (const s of facets?.sources || []) {
-      srcOpts.push(`<option value="${esc(s.id)}">${esc(s.label)} (${s.count})</option>`);
+      const label = I18N.getSourceLabel(s.id, state.locale) || s.label || s.id;
+      srcOpts.push(`<option value="${esc(s.id)}">${esc(label)} (${s.count})</option>`);
     }
     sourceSel.innerHTML = srcOpts.join("");
     sourceSel.value = [...sourceSel.options].some((o) => o.value === prevSource) ? prevSource : "";
 
     const modelSel = $("filter-model");
     const prevModel = state.model;
-    const modOpts = ['<option value="">全部模型</option>'];
+    const modOpts = [`<option value="">${esc(tr("filter.allModels"))}</option>`];
     for (const m of facets?.models || []) {
       modOpts.push(`<option value="${esc(m.id)}">${esc(m.id)} (${m.count})</option>`);
     }
@@ -365,27 +470,48 @@
     const s = data.summary;
     const d = data.diagnostics;
 
-    $("slot-badge").textContent = `Orca ${d.orcaSlotCount} 槽位 · ${d.totalDbFiles} 库`;
-    $("sync-time").textContent = `更新于 ${fmtTimeShort(data.updatedAt, "today")}`;
+    $("slot-badge").textContent = tr("panel.slotBadge", {
+      slots: d.orcaSlotCount,
+      slotUnit: trUnit("slot", d.orcaSlotCount),
+      dbs: d.totalDbFiles,
+      dbUnit: trUnit("db", d.totalDbFiles)
+    });
+    $("sync-time").textContent = tr("panel.syncTime", {
+      time: fmtTimeShort(data.updatedAt, "today")
+    });
 
     $("kpi-tokens").textContent = fmtTokens(s.totalTokens);
-    $("kpi-calls-pill").textContent = `${fmtExact(s.calls)} 次请求`;
-    $("kpi-tokens-sub").textContent = `新输入 ${fmtTokens(s.input)} · 缓存读 ${fmtTokens(s.cacheRead)} · 输出 ${fmtTokens(s.output)}`;
+    $("kpi-calls-pill").textContent = tr("kpi.callsPill", {
+      count: fmtExact(s.calls),
+      unit: trUnit("request", s.calls)
+    });
+    $("kpi-tokens-sub").textContent = tr("kpi.tokensSub", {
+      input: fmtTokens(s.input),
+      cacheRead: fmtTokens(s.cacheRead),
+      output: fmtTokens(s.output)
+    });
 
     $("kpi-cache").textContent = s.avgCacheHitRate !== null ? `${s.avgCacheHitRate}%` : "-";
-    $("kpi-cache-pill").textContent = s.totalInput > 0 ? `总输入 ${fmtTokens(s.totalInput)}` : "-";
-    $("kpi-cache-sub").textContent = `缓存读 ${fmtTokens(s.cacheRead)}${s.cacheWrite > 0 ? ` · 缓存写 ${fmtTokens(s.cacheWrite)}` : ""}`;
+    $("kpi-cache-pill").textContent = s.totalInput > 0
+      ? tr("kpi.cachePill", { totalInput: fmtTokens(s.totalInput) })
+      : "-";
+    $("kpi-cache-sub").textContent =
+      tr("kpi.cacheSub", { cacheRead: fmtTokens(s.cacheRead) }) +
+      (s.cacheWrite > 0 ? tr("kpi.cacheSubWrite", { cacheWrite: fmtTokens(s.cacheWrite) }) : "");
 
     $("kpi-cost").textContent = `~${fmtCost(s.cost, true)}`;
     $("kpi-cost-sub").innerHTML =
-      `${fmtExact(s.succeeded)} 成功` +
-      (s.failed > 0 ? ` · <span class="err">${fmtExact(s.failed)} 失败</span>` : "") +
-      (s.canceled > 0 ? ` · ${fmtExact(s.canceled)} 取消` : "") +
-      (s.active > 0 ? ` · ${fmtExact(s.active)} 进行中` : "");
+      esc(tr("kpi.costSucceeded", { count: fmtExact(s.succeeded) })) +
+      (s.failed > 0 ? ` · <span class="err">${esc(tr("kpi.costFailed", { count: fmtExact(s.failed) }))}</span>` : "") +
+      (s.canceled > 0 ? ` · ${esc(tr("kpi.costCanceled", { count: fmtExact(s.canceled) }))}` : "") +
+      (s.active > 0 ? ` · ${esc(tr("kpi.costActive", { count: fmtExact(s.active) }))}` : "");
 
     $("kpi-speed").textContent = s.avgSpeed !== null ? `${s.avgSpeed} tok/s` : "-";
-    $("kpi-timed-pill").textContent = `${fmtExact(s.timedCalls)} 次有效计时`;
-    $("kpi-latency-sub").textContent = `均首字 ${fmtDuration(s.avgTtftMs)} · 均耗时 ${fmtDuration(s.avgDurationMs)}`;
+    $("kpi-timed-pill").textContent = tr("kpi.timedPill", { count: fmtExact(s.timedCalls) });
+    $("kpi-latency-sub").textContent = tr("kpi.latencySub", {
+      ttft: fmtDuration(s.avgTtftMs),
+      duration: fmtDuration(s.avgDurationMs)
+    });
   }
 
   function renderChart(data) {
@@ -404,7 +530,7 @@
     const maxVal = Math.max(...values, 0);
 
     if (!series.length || maxVal <= 0) {
-      plot.innerHTML = '<div class="empty-box" style="padding:14px 0">当前筛选范围内暂无趋势数据</div>';
+      plot.innerHTML = `<div class="empty-box" style="padding:14px 0">${esc(tr("chart.empty"))}</div>`;
     } else {
       const W = 560;
       const H = 128;
@@ -455,7 +581,7 @@
             const h = Math.max(1, (otherVal / maxVal) * chartH);
             yCursor -= h;
             segments.push(
-              `<rect x="${x.toFixed(1)}" y="${yCursor.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="1.5" fill="${otherColor}"><title>${esc(b.label)} · 其他模型: ${esc(fmtY(otherVal))}</title></rect>`
+              `<rect x="${x.toFixed(1)}" y="${yCursor.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="1.5" fill="${otherColor}"><title>${esc(b.label)} · ${esc(tr("chart.otherModels"))}: ${esc(fmtY(otherVal))}</title></rect>`
             );
           }
 
@@ -479,35 +605,72 @@
       .slice(0, 8)
       .map((m) => {
         const color = colorMap.get(m.id) || otherColor;
+        const callsText = tr("chart.chipCalls", { count: m.calls });
         const valText =
           metric === "cost"
             ? fmtCost(m.cost)
             : metric === "calls"
-              ? `${m.calls} 次`
+              ? callsText
               : fmtTokens(m.tokens);
-        const hitText = m.cacheHitRate !== null ? ` · 缓存 ${m.cacheHitRate}%` : "";
-        return `<button type="button" class="model-chip" data-model-pick="${esc(m.id)}" title="点击筛选模型: ${esc(m.id)}">
+        const hitText = m.cacheHitRate !== null ? tr("chart.chipCache", { rate: m.cacheHitRate }) : "";
+        const metaText = metric === "calls"
+          ? `${callsText}${hitText}`
+          : `${valText} · ${callsText}${hitText}`;
+        return `<button type="button" class="model-chip" data-model-pick="${esc(m.id)}" title="${esc(tr("chart.chipTitle", { model: m.id }))}">
           <span class="swatch" style="background:${color}"></span>
           <span>${esc(m.id)}</span>
-          <span class="chip-meta">${esc(valText)} · ${m.calls}次${esc(hitText)}</span>
+          <span class="chip-meta">${esc(metaText)}</span>
         </button>`;
       })
       .join("");
   }
 
   function renderDetailMarkup(r) {
+    const cacheWritePart = r.cacheWrite
+      ? tr("detail.inputCacheWritePart", { cacheWrite: fmtExact(r.cacheWrite) })
+      : "";
+    const inputText = tr("detail.inputValue", {
+      totalInput: fmtExact(r.totalInput),
+      input: fmtExact(r.input),
+      cacheRead: fmtExact(r.cacheRead),
+      cacheWritePart
+    });
+
+    const thinkingPart = r.thinking
+      ? tr("detail.outputThinkingPart", {
+          thinking: fmtExact(r.thinking),
+          textTokens: fmtExact(r.textTokens)
+        })
+      : "";
+    const outputText = tr("detail.outputValue", {
+      output: fmtExact(r.output),
+      thinkingPart
+    });
+
+    const latencyText = tr("detail.latencySpeedValue", {
+      ttft: fmtDuration(r.ttftMs),
+      stream: fmtDuration(r.streamMs),
+      duration: fmtDuration(r.durationMs),
+      speed: fmtSpeed(r.speed, r.speedIsFloor)
+    });
+
+    const costText = r.priced ? "~" + fmtCost(r.cost, true) : tr("detail.unpriced");
+    const contextPart = r.contextUsed
+      ? tr("detail.contextPart", { used: fmtTokens(r.contextUsed), limit: fmtTokens(r.contextLimit) })
+      : "";
+
     return `<div class="detail-grid">
-      <div class="detail-item"><span>完整时间</span><strong>${esc(fmtTimeFull(r.timeMs))}</strong></div>
-      <div class="detail-item"><span>AGENT / 槽位</span><strong>${esc(r.agent)}${r.slotId ? ` · <span class="mono">${esc(r.slotId)}</span>` : ""}</strong></div>
-      <div class="detail-item"><span>请求模型 / 实际模型</span><strong>${esc(r.requestedModel)} → <span class="mono">${esc(r.actualModel || "-")}</span></strong></div>
-      <div class="detail-item"><span>供应商 · 账号</span><strong>${esc(r.providerAccount)}</strong></div>
-      <div class="detail-item"><span>输入明细</span><strong>总 ${fmtExact(r.totalInput)}（未缓存 ${fmtExact(r.input)} / 缓存读 ${fmtExact(r.cacheRead)}${r.cacheWrite ? ` / 缓存写 ${fmtExact(r.cacheWrite)}` : ""}）</strong></div>
-      <div class="detail-item"><span>输出明细</span><strong>总 ${fmtExact(r.output)}${r.thinking ? `（思考 ${fmtExact(r.thinking)} / 正文 ${fmtExact(r.textTokens)}）` : ""}</strong></div>
-      <div class="detail-item"><span>延迟与速度</span><strong>首字 ${fmtDuration(r.ttftMs)} · 流式 ${fmtDuration(r.streamMs)} · 总耗时 ${fmtDuration(r.durationMs)} · ${fmtSpeed(r.speed, r.speedIsFloor)}</strong></div>
-      <div class="detail-item"><span>估算费用 / 上下文</span><strong>${r.priced ? "~" + fmtCost(r.cost, true) : "未定价"}${r.contextUsed ? ` · 上下文 ${fmtTokens(r.contextUsed)} / ${fmtTokens(r.contextLimit)}` : ""}</strong></div>
-      ${r.sessionTitle ? `<div class="detail-item"><span>会话标题</span><strong>${esc(r.sessionTitle)}</strong></div>` : ""}
-      <div class="detail-item"><span>请求 ID / 会话 DB</span><strong class="mono">${esc(r.id)} (${esc(r.dbFile)})</strong></div>
-      ${r.error ? `<div class="detail-error">错误详情: ${esc(r.error)}</div>` : ""}
+      <div class="detail-item"><span>${esc(tr("detail.fullTime"))}</span><strong>${esc(fmtTimeFull(r.timeMs))}</strong></div>
+      <div class="detail-item"><span>${esc(tr("detail.agentSlot"))}</span><strong>${esc(r.agent)}${r.slotId ? ` · <span class="mono">${esc(r.slotId)}</span>` : ""}</strong></div>
+      <div class="detail-item"><span>${esc(tr("detail.models"))}</span><strong>${esc(r.requestedModel)} → <span class="mono">${esc(r.actualModel || "-")}</span></strong></div>
+      <div class="detail-item"><span>${esc(tr("detail.providerAccount"))}</span><strong>${esc(r.providerAccount)}</strong></div>
+      <div class="detail-item"><span>${esc(tr("detail.inputBreakdown"))}</span><strong>${esc(inputText)}</strong></div>
+      <div class="detail-item"><span>${esc(tr("detail.outputBreakdown"))}</span><strong>${esc(outputText)}</strong></div>
+      <div class="detail-item"><span>${esc(tr("detail.latencySpeed"))}</span><strong>${esc(latencyText)}</strong></div>
+      <div class="detail-item"><span>${esc(tr("detail.costContext"))}</span><strong>${esc(costText)}${esc(contextPart)}</strong></div>
+      ${r.sessionTitle ? `<div class="detail-item"><span>${esc(tr("detail.sessionTitle"))}</span><strong>${esc(r.sessionTitle)}</strong></div>` : ""}
+      <div class="detail-item"><span>${esc(tr("detail.requestIdDb"))}</span><strong class="mono">${esc(r.id)} (${esc(r.dbFile)})</strong></div>
+      ${r.error ? `<div class="detail-error">${esc(tr("detail.errorDetails", { error: r.error }))}</div>` : ""}
     </div>`;
   }
 
@@ -517,16 +680,14 @@
     const total = data.totalFilteredRows ?? rows.length;
     $("ledger-count").textContent =
       total > rows.length
-        ? `显示最新 ${rows.length} / 共 ${fmtExact(total)} 条`
-        : `共 ${fmtExact(rows.length)} 条记录`;
+        ? tr("ledger.countTruncated", { shown: rows.length, total: fmtExact(total) })
+        : tr("ledger.countFull", { count: fmtExact(rows.length), unit: trUnit("record", rows.length) });
 
     $("ledger-tip").textContent =
-      state.viewMode === "table"
-        ? "点击行展开详情 · 可拖动表头调序"
-        : "点击行展开详情 · 点击右侧「列配置」调整显示项";
+      state.viewMode === "table" ? tr("ledger.tipTable") : tr("ledger.tipCompact");
 
     if (!rows.length) {
-      container.innerHTML = '<div class="empty-box">所选时间与筛选条件下暂无 Antigravity 请求记录</div>';
+      container.innerHTML = `<div class="empty-box">${esc(tr("ledger.empty"))}</div>`;
       return;
     }
 
@@ -557,7 +718,7 @@
       .map((col) => {
         const def = COLUMN_BY_KEY.get(col.key);
         const cls = def?.align === "num" ? ' class="num"' : "";
-        return `<th${cls} draggable="true" data-col-key="${esc(col.key)}" title="拖动调整列顺序">${esc(def?.label || col.key)}</th>`;
+        return `<th${cls} draggable="true" data-col-key="${esc(col.key)}" title="${esc(tr("ledger.dragHeaderTooltip"))}">${esc(getColumnLabel(col.key))}</th>`;
       })
       .join("");
 
@@ -587,7 +748,10 @@
     const list = getColumnsForMode(mode);
     const visibleCount = list.filter((c) => c.visible).length;
     syncToggleButtons("col-mode-toggle", "colMode", mode);
-    $("col-visible-count").textContent = `已显示 ${visibleCount} / ${list.length} 项`;
+    $("col-visible-count").textContent = tr("colDlg.visibleCount", {
+      visible: visibleCount,
+      total: list.length
+    });
 
     $("col-config-list").innerHTML = list
       .map((item, idx) => {
@@ -595,15 +759,15 @@
         if (!def) return "";
         const disableUncheck = item.visible && visibleCount <= 1;
         return `<li class="col-item${item.visible ? "" : " is-hidden"}" draggable="true" data-col-key="${esc(item.key)}">
-          <span class="col-handle" title="按住拖动排序" aria-hidden="true">⋮⋮</span>
+          <span class="col-handle" title="${esc(tr("colDlg.dragHandleTooltip"))}" aria-hidden="true">⋮⋮</span>
           <label class="col-check">
             <input type="checkbox" data-col-toggle="${esc(item.key)}"${item.visible ? " checked" : ""}${disableUncheck ? " disabled" : ""}>
-            <span class="col-name">${esc(def.label)}</span>
-            <span class="col-desc">${esc(def.desc)}</span>
+            <span class="col-name">${esc(getColumnLabel(item.key))}</span>
+            <span class="col-desc">${esc(getColumnDesc(item.key))}</span>
           </label>
           <span class="col-move-btns">
-            <button type="button" class="col-move-btn" data-col-move="-1" data-col-key="${esc(item.key)}" title="上移"${idx === 0 ? " disabled" : ""}>↑</button>
-            <button type="button" class="col-move-btn" data-col-move="1" data-col-key="${esc(item.key)}" title="下移"${idx === list.length - 1 ? " disabled" : ""}>↓</button>
+            <button type="button" class="col-move-btn" data-col-move="-1" data-col-key="${esc(item.key)}" title="${esc(tr("colDlg.moveUp"))}"${idx === 0 ? " disabled" : ""}>↑</button>
+            <button type="button" class="col-move-btn" data-col-move="1" data-col-key="${esc(item.key)}" title="${esc(tr("colDlg.moveDown"))}"${idx === list.length - 1 ? " disabled" : ""}>↓</button>
           </span>
         </li>`;
       })
@@ -634,13 +798,14 @@
         status: state.status,
         search: state.search,
         limit: 250,
+        locale: state.locale,
         force
       });
       state.data = res;
       showError("");
       renderAll();
     } catch (err) {
-      showError(err?.message || "读取 Antigravity 本地会话数据失败");
+      showError(err?.message || tr("error.readFailed"));
     } finally {
       setLoading(false);
     }
@@ -648,6 +813,7 @@
 
   function openSettingsDialog() {
     const s = state.settings || {};
+    $("set-language").value = I18N.normalizeLanguageSetting(s.language || state.languageSetting);
     $("set-scan-orca").checked = s.scanOrcaSessions !== false;
     $("set-scan-cli").checked = s.scanDefaultCli !== false;
     $("set-scan-desktop").checked = s.scanDesktopApp !== false;
@@ -667,7 +833,8 @@
         source: state.source,
         model: state.model,
         status: state.status,
-        search: state.search
+        search: state.search,
+        locale: state.locale
       });
       if (window.orca?.files?.saveAs) {
         await window.orca.files.saveAs({
@@ -685,7 +852,7 @@
         URL.revokeObjectURL(url);
       }
     } catch (err) {
-      showError(`导出失败: ${err?.message || String(err)}`);
+      showError(tr("error.exportFailed", { message: err?.message || String(err) }));
     }
   }
 
@@ -869,6 +1036,17 @@
     bindTableHeaderDrag();
     bindColumnsDialog();
 
+    $("lang-select").addEventListener("change", async (e) => {
+      const nextLang = I18N.normalizeLanguageSetting(e.target.value);
+      applyLanguage(nextLang);
+      try {
+        const res = await workerRequest("agy.saveSettings", { language: nextLang });
+        state.settings = res.settings;
+      } catch (err) {
+        showError(err?.message || tr("error.saveFailed"));
+      }
+    });
+
     $("period-toggle").addEventListener("click", (e) => {
       const btn = e.target.closest("button[data-period]");
       if (!btn || btn.dataset.period === state.period) return;
@@ -924,9 +1102,9 @@
     });
 
     $("ledger-container").addEventListener("click", (e) => {
-      const tr = e.target.closest("tr.data-row[data-row-id]");
-      if (!tr) return;
-      const id = tr.dataset.rowId;
+      const trEl = e.target.closest("tr.data-row[data-row-id]");
+      if (!trEl) return;
+      const id = trEl.dataset.rowId;
       if (state.expandedIds.has(id)) state.expandedIds.delete(id);
       else state.expandedIds.add(id);
       if (state.data) renderLedger(state.data);
@@ -956,7 +1134,9 @@
       errEl.hidden = true;
       $("dlg-save").disabled = true;
       try {
+        const nextLanguage = I18N.normalizeLanguageSetting($("set-language").value);
         const res = await workerRequest("agy.saveSettings", {
+          language: nextLanguage,
           scanOrcaSessions: $("set-scan-orca").checked,
           scanDefaultCli: $("set-scan-cli").checked,
           scanDesktopApp: $("set-scan-desktop").checked,
@@ -966,10 +1146,11 @@
           customPricing: $("set-pricing").value
         });
         state.settings = res.settings;
+        applyLanguage(res.settings?.language || nextLanguage);
         $("settings-dialog").close();
         await refresh(true);
       } catch (err) {
-        errEl.textContent = err?.message || "保存失败";
+        errEl.textContent = err?.message || tr("error.saveFailed");
         errEl.hidden = false;
       } finally {
         $("dlg-save").disabled = false;
@@ -986,6 +1167,7 @@
         try {
           const cfg = await workerRequest("agy.config");
           state.settings = cfg.settings;
+          applyLanguage(cfg.settings?.language);
         } catch {
           // ignore
         }
@@ -995,10 +1177,12 @@
   }
 
   async function init() {
+    applyStaticTranslations();
     bindEvents();
     try {
       const cfg = await workerRequest("agy.config");
       state.settings = cfg.settings;
+      applyLanguage(cfg.settings?.language);
       if (cfg.prefs?.viewMode === "compact" || cfg.prefs?.viewMode === "table") {
         state.viewMode = cfg.prefs.viewMode;
         syncToggleButtons("view-toggle", "view", state.viewMode);
@@ -1014,7 +1198,7 @@
       state.tableColumns = normalizeColumns(cfg.prefs?.tableColumns, DEFAULT_TABLE_COLUMNS);
       state.compactColumns = normalizeColumns(cfg.prefs?.compactColumns, DEFAULT_COMPACT_COLUMNS);
     } catch (err) {
-      showError(err?.message || "初始化插件配置失败");
+      showError(err?.message || tr("error.initFailed"));
     }
     await refresh(true);
   }
