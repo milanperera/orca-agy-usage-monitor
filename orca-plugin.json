@@ -4,7 +4,7 @@
   "publisher": "520kurumi",
   "name": "AGY Usage Monitor",
   "description": "Read-only local SQLite scanner for Orca isolated Antigravity sessions (agy-sessions), Antigravity CLI, and Antigravity IDE. Tracks request details, model breakdown, token usage, cache hit rate, estimated cost, TTFT, total latency, and output speed with live status bar metrics.",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "license": "MIT",
   "repository": "https://github.com/milanperera/orca-agy-usage-monitor",
   "author": {
